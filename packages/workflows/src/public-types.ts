@@ -64,32 +64,14 @@ export interface StepOperation<Input = unknown, Output = unknown> {
 export type StepErrorHandling = "rollback" | "continue";
 
 /**
- * Describes how a step is executed.
- *
- * The discriminant ensures that a step has exactly one execution mechanism:
- * either a reusable operation or a nested workflow.
+ * Defines what a step executes.
  */
-export type StepAction<
-  Input = unknown,
-  Result = unknown,
-  NestedWorkflow extends Workflow<string, any, any> = never,
-> =
-  | {
-    readonly type: "operation";
-    readonly operation: StepOperation<Input, Result>;
-  }
-  | {
-    readonly type: "nested-workflow";
-    readonly workflow: NestedWorkflow;
-  };
+export type StepKind = "operation" | "workflow";
 
 /**
- * `value` - a single value is processed
- * `value-array` - a value array is processed
- * `workflow` - a sub-workflow is processed
- * `workflow-array` - a sub-workflow array is processed
+ * Defines whether a step processes one input or an input array.
  */
-export type StepType = "value" | "value-array" | "workflow" | "workflow-array";
+export type StepCardinality = "single" | "array";
 
 /**
  * Defines what happens when one item of a multi-data step fails.
@@ -101,6 +83,19 @@ export type StepType = "value" | "value-array" | "workflow" | "workflow-array";
 export type ArrayExecutionErrorPolicy = "continue" | "stop" | "rollback";
 
 /**
+ * A dependency on another workflow step.
+ *
+ * A string dependency is required. Use the object form to allow a dependency
+ * to fail or be skipped without preventing this step from running.
+ */
+export type StepDependency<Name extends string> =
+  | Name
+  | {
+    readonly step: Name;
+    readonly required?: boolean;
+  };
+
+/**
  * A named workflow stage that adapts a reusable operation to the workflow.
  *
  * @typeParam StepNames list of all step names.
@@ -108,101 +103,82 @@ export type ArrayExecutionErrorPolicy = "continue" | "stop" | "rollback";
  * @typeParam Input Workflow input type.
  * @typeParam Results Workflow results type.
  */
-interface StepBase<
+interface Step<
   Name extends string,
   Dependency extends string = never,
 > {
-  readonly type: StepType;
   /**
    * Unique step name used for dependencies, state, and result storage.
    */
   readonly name: Name;
   /**
-   * Names of steps that must complete before this step can execute.
+   * Steps that must resolve before this step can execute.
+   *
+   * String dependencies are required. Object dependencies can set
+   * `required: false` to allow a failed or skipped dependency.
    */
-  readonly dependencies?: readonly Dependency[];
+  readonly dependencies?: readonly StepDependency<Dependency>[];
   /**
-   * subset of dependencies that can be skipped or fails and the current step can be still processed
-   */
-  readonly softDependencies?: readonly Dependency[];
-  /**
-   * error handling behavior when step fails
-   * default is `rollback`
+   * Error handling behavior when the step fails. Defaults to `rollback`.
    */
   readonly errorHandling?: StepErrorHandling;
-  /**
-   * has effect only for array processing.
-   *
-   * default is `rollback`
-   */
-  readonly arrayExecutionErrorPolicy: ArrayExecutionErrorPolicy;
 }
 
-export interface ValueStep<
+interface SingleStep {
+  readonly cardinality: "single";
+}
+
+interface ArrayStep {
+  readonly cardinality: "array";
+  /**
+   * Defines item-level failure handling. Defaults to `rollback`.
+   */
+  readonly arrayExecutionErrorPolicy?: ArrayExecutionErrorPolicy;
+}
+
+type StepExecutionMode = SingleStep | ArrayStep;
+
+/**
+ * A step that executes a reusable operation.
+ */
+export type OperationStep<
   Name extends string,
   Input,
   Output,
   Dependency extends string = never,
-> extends StepBase<Name, Dependency> {
-
-  readonly type: "value" | "value-array";
-
-  /**
-   * Action used to execute the step.
-   *
-   * A step uses either an operation or a nested workflow, never both. For a
-   * nested workflow, its result object is stored under the parent step's
-   * result key, `Results[Name]`.
-   */
+> = Step<Name, Dependency> & StepExecutionMode & {
+  readonly kind: "operation";
   readonly operation: StepOperation<Input, Output>;
-}
+};
 
-export interface WorkflowStep<
+/**
+ * A step that executes a nested workflow.
+ */
+export type WorkflowStep<
   Name extends string,
   NestedStepName extends string,
   Input extends Record<NestedStepName, any>,
   Output extends Record<NestedStepName, any>,
   NestedWorkflow extends Workflow<NestedStepName, Input, Output>,
   Dependency extends string = never,
-> extends StepBase<Name, Dependency> {
-
-  readonly type: "workflow" | "workflow-array";
-
-  /**
-   * Action used to execute the step.
-   *
-   * A step uses either an operation or a nested workflow, never both. For a
-   * nested workflow, its result object is stored under the parent step's
-   * result key, `Results[Name]`.
-   */
+> = Step<Name, Dependency> & StepExecutionMode & {
+  readonly kind: "workflow";
   readonly workflow: NestedWorkflow;
-}
-
+};
 
 /**
- * Life-cycle state of a workflow step.
+ * Dictionary of workflow steps keyed by their unique names.
  *
- * * `pending` - The step is waiting to be executed.
- * * `running` - The step is currently being executed.
- * * `completed` - The step completed successfully.
- * * `failed` - The step execution failed.
- * * `rolling-back` - The step's rollback operation is currently running.
- * * `rolled-back` - The step was successfully rolled back.
- * * `rollback-failed` - The step's rollback operation failed.
- * * `skipped` - The step was intentionally skipped.
- * * `unreachable` - The step could not be reached because a prerequisite prevented execution.
+ * Using a mapped type makes the set of allowed step names explicit and lets
+ * TypeScript detect missing or unknown step keys. Object keys also prevent a
+ * workflow definition from representing the same step name more than once.
+ *
+ * @typeParam Context Context shared by all workflow steps.
+ * @typeParam StepNames Union of valid step names in the workflow.
  */
-export type StepState =
-  | "pending"
-  | "running"
-  | "completed"
-  | "failed"
-  | "rolling-back"
-  | "rolled-back"
-  | "rollback-failed"
-  | "skipped"
-  | "unreachable";
-
+export type StepMap<StepName extends string> = {
+  readonly [Name in StepName]: Step<Name>;
+};
 
 /**
  * A workflow definition containing its steps and current states.
@@ -228,7 +204,7 @@ export interface Workflow<
   /**
    * Steps indexed by their unique names.
    */
-  readonly steps: StepMap<StepName, InputData, OutputData>;
+  readonly steps: StepMap<StepName>;
   /**
    * Prepare the workflow execution
    */
@@ -236,23 +212,10 @@ export interface Workflow<
 }
 
 /**
- * Dictionary of workflow steps keyed by their unique names.
- *
- * Using a mapped type makes the set of allowed step names explicit and lets
- * TypeScript detect missing or unknown step keys. Object keys also prevent a
- * workflow definition from representing the same step name more than once.
- *
- * @typeParam Context Context shared by all workflow steps.
- * @typeParam StepNames Union of valid step names in the workflow.
- */
-export type StepMap<StepName extends string, InputData, OutputData extends Record<StepName, unknown>> = {
-  readonly [Name in StepName]: Step<StepName, Name, Input, Results>;
-};
-
-/**
  * the execution state of the whole workflow
  */
 export type ExecutedWorkflowState =
+  | "not-started"
   | "running"
   | "completed"
   | "error"
@@ -270,11 +233,11 @@ export interface ExecutedWorkflow<
   /**
    * stream the execution progress
    */
-  readonly progress$: Observable<ExecutionProgressUpdate<StepNames, Results> | ExecutionRollbackProgressUpdate<StepNames, Results> | ExecutionResult<StepNames, Results> | ExecutionRollbackResult<StepNames, Results> | ExecutionRollbackError<StepNames, Results>>;
+  readonly progress$: Observable<ExecutionProgressMessage<OutputData>>;
   /**
-   * if the state is undefined, the execution was not started yet.
+   * current state of the execution.
    */
-  readonly state?: ExecutedWorkflowState;
+  readonly state: ExecutedWorkflowState;
   /**
    * execute the workflow with given input and return the Result.
    *
@@ -299,7 +262,118 @@ export interface ExecutedWorkflow<
    */
   complete(): void;
   /**
-   * get current step statuses
+   * return current state of the execution
    */
-  getCurrentStepStatuses(): StepStatuses<StepNames>;
+  getNodes(): ExecutionNode[];
+}
+
+
+export type ExecutionProgressMessage<OutputData> =
+  | {
+    type: "progress"
+    state: ExecutedWorkflowState,
+    nodeStatus: ExecutionNode[],
+  }
+  | {
+    type: "completed",
+    state: ExecutedWorkflowState,
+    nodeStatus: ExecutionNode[],
+    output: OutputData,
+  }
+  | {
+    type: "error",
+    state: ExecutedWorkflowState,
+    error: unknown,
+    message?: string
+  };
+
+
+/**
+ * Life-cycle state of a workflow step.
+ *
+ * * `pending` - The step is waiting to be executed.
+ * * `running` - The step is currently being executed.
+ * * `completed` - The step completed successfully.
+ * * `failed` - The step execution failed.
+ * * `rolling-back` - The step's rollback operation is currently running.
+ * * `rolled-back` - The step was successfully rolled back.
+ * * `rollback-failed` - The step's rollback operation failed.
+ * * `skipped` - The step was intentionally skipped.
+ * * `unreachable` - The step could not be reached because a prerequisite prevented execution.
+ */
+export type NodeState =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "rolling-back"
+  | "rolled-back"
+  | "rollback-failed"
+  | "skipped"
+  | "unreachable";
+
+
+export class ExecutionNode {
+  /**
+   * unique step id
+   */
+  readonly id: string;
+
+  /**
+   * the original step reference
+   */
+  readonly step: Step<string, string>;
+
+  /**
+   * current step state
+   */
+  readonly state: NodeState;
+
+  /**
+   * the current progress in range from 0 to 1
+   */
+  readonly progress: number;
+
+  /**
+   * optional message
+   */
+  readonly message?: string;
+
+  /** Creates an execution node with the given values. */
+  private constructor(
+    id: string,
+    step: Step<string, string>,
+    state: NodeState = "pending",
+    progress = 0,
+    message?: string,
+  ) {
+    this.id = id;
+    this.step = step;
+    this.state = state;
+    this.progress = progress;
+    this.message = message;
+  }
+
+  /** Creates a new node for the given step. */
+  static new(step: Step<string, string>): ExecutionNode {
+    return new ExecutionNode(
+      `${step.name}-${crypto.randomUUID()}`,
+      step,
+    );
+  }
+
+  /** Returns a copy with a changed state. */
+  withState(state: NodeState): ExecutionNode {
+    return new ExecutionNode(this.id, this.step, state, this.progress, this.message);
+  }
+
+  /** Returns a copy with changed progress. */
+  withProgress(progress: number): ExecutionNode {
+    return new ExecutionNode(this.id, this.step, this.state, progress, this.message);
+  }
+
+  /** Returns a copy with a changed message. */
+  withMessage(message: string | undefined): ExecutionNode {
+    return new ExecutionNode(this.id, this.step, this.state, this.progress, message);
+  }
 }
