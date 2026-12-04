@@ -127,8 +127,15 @@ interface StepBase<
   readonly softDependencies?: readonly Dependency[];
   /**
    * error handling behavior when step fails
+   * default is `rollback`
    */
-  readonly errorHandling: StepErrorHandling;
+  readonly errorHandling?: StepErrorHandling;
+  /**
+   * has effect only for array processing.
+   *
+   * default is `rollback`
+   */
+  readonly arrayExecutionErrorPolicy: ArrayExecutionErrorPolicy;
 }
 
 export interface ValueStep<
@@ -136,10 +143,9 @@ export interface ValueStep<
   Input,
   Output,
   Dependency extends string = never,
-  NestedWorkflow extends Workflow<string, any, any> = never
 > extends StepBase<Name, Dependency> {
 
-  readonly type: "value";
+  readonly type: "value" | "value-array";
 
   /**
    * Action used to execute the step.
@@ -153,13 +159,14 @@ export interface ValueStep<
 
 export interface WorkflowStep<
   Name extends string,
-  Input,
-  Output,
+  NestedStepName extends string,
+  Input extends Record<NestedStepName, any>,
+  Output extends Record<NestedStepName, any>,
+  NestedWorkflow extends Workflow<NestedStepName, Input, Output>,
   Dependency extends string = never,
-  NestedWorkflow extends Workflow<string, any, any> = never
 > extends StepBase<Name, Dependency> {
 
-  readonly type: "workflow";
+  readonly type: "workflow" | "workflow-array";
 
   /**
    * Action used to execute the step.
@@ -168,64 +175,9 @@ export interface WorkflowStep<
    * nested workflow, its result object is stored under the parent step's
    * result key, `Results[Name]`.
    */
-  readonly workflow: Workflow<any, any, any>;
+  readonly workflow: NestedWorkflow;
 }
 
-export interface ValueArrayStep<
-  Name extends string,
-  Input,
-  Output,
-  Dependency extends string = never,
-  NestedWorkflow extends Workflow<string, any, any> = never
-> extends StepBase<Name, Dependency> {
-
-  readonly type: "value-array";
-
-  readonly arrayErrorPolicy: ArrayExecutionErrorPolicy;
-
-  /**
-   * Action used to execute the step.
-   *
-   * A step uses either an operation or a nested workflow, never both. For a
-   * nested workflow, its result object is stored under the parent step's
-   * result key, `Results[Name]`.
-   */
-  readonly operation: StepOperation<Input, Output>;
-}
-
-export interface WorkflowArrayStep<
-  Name extends string,
-  Input,
-  Output,
-  Dependency extends string = never,
-  NestedWorkflow extends Workflow<string, any, any> = never
-> extends StepBase<Name, Input, Output, Dependency, NestedWorkflow> {
-
-  readonly type: "workflow-array";
-
-  readonly arrayErrorPolicy: ArrayExecutionErrorPolicy;
-
-  /**
-   * Action used to execute the step.
-   *
-   * A step uses either an operation or a nested workflow, never both. For a
-   * nested workflow, its result object is stored under the parent step's
-   * result key, `Results[Name]`.
-   */
-  readonly workflow: Workflow<any, any, any>;
-}
-
-export type Step<
-  Name extends string,
-  Input,
-  Output,
-  Dependency extends string = never,
-  NestedWorkflow extends Workflow<string, any, any> = never
-> =
-  | ValueStep<Name, Input, Output, Dependency, NestedWorkflow>
-  | WorkflowStep<Name, Input, Output, Dependency, NestedWorkflow>
-  | ValueArrayStep<Name, Input, Output, Dependency, NestedWorkflow>
-  | WorkflowArrayStep<Name, Input, Output, Dependency, NestedWorkflow>;
 
 /**
  * Life-cycle state of a workflow step.
