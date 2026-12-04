@@ -204,7 +204,7 @@ export interface Workflow<
   /**
    * Steps indexed by their unique names.
    */
-  readonly steps: StepMap<StepName>;
+  readonly steps: Readonly<StepMap<StepName>>;
   /**
    * Prepare the workflow execution
    */

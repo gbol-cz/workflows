@@ -9,6 +9,7 @@ import {
   Workflow,
   WorkflowStep,
 } from "./public-types.js";
+import {WorkflowImpl} from "./workflow.js";
 
 
 type StepOptions<Dependency extends string> = {
@@ -110,15 +111,6 @@ export class WorkflowBuilder<
 
   /** Builds the workflow definition. */
   build(): Workflow<StepName, InputData, OutputData> {
-    const steps = this.steps;
-    const id = this.id;
-
-    return {
-      id,
-      steps,
-      prepare(input: InputData) {
-        throw new Error("Workflow execution is not implemented");
-      },
-    };
+    return new WorkflowImpl(this.id, this.steps);
   }
 }
