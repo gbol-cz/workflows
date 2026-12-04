@@ -1,0 +1,28 @@
+{
+  "name": "@gbol/workflows-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TypeScript workflow libraries and Angular integration",
+  "workspaces": [
+    "packages/workflows",
+    "packages/workflows-ngx"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "clean": "npm run clean --workspaces --if-present",
+    "lint": "eslint packages --max-warnings=0",
+    "format": "prettier --write \"**/*.{js,mjs,json,md,ts}\"",
+    "format:check": "prettier --check \"**/*.{js,mjs,json,md,ts}\""
+  },
+  "devDependencies": {
+    "@angular/common": "^21.2.0",
+    "@angular/compiler-cli": "^21.2.0",
+    "@angular/core": "^21.2.0",
+    "eslint": "^10.16.0",
+    "ng-packagr": "^21.2.0",
+    "prettier": "^3.10.2",
+    "rxjs": "^7.8.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}
