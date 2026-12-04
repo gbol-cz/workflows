@@ -124,11 +124,11 @@ interface Step<
   readonly errorHandling?: StepErrorHandling;
 }
 
-interface SingleStep {
+export interface SingleStep {
   readonly cardinality: "single";
 }
 
-interface ArrayStep {
+export interface ArrayStep {
   readonly cardinality: "array";
   /**
    * Defines item-level failure handling. Defaults to `rollback`.
@@ -136,7 +136,7 @@ interface ArrayStep {
   readonly arrayExecutionErrorPolicy?: ArrayExecutionErrorPolicy;
 }
 
-type StepExecutionMode = SingleStep | ArrayStep;
+export type StepExecutionMode = SingleStep | ArrayStep;
 
 /**
  * A step that executes a reusable operation.
