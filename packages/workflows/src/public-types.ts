@@ -320,11 +320,6 @@ export class StepExecutionNode {
   readonly id: string;
 
   /**
-   * id of the parent status in the execution tree
-   */
-  readonly parent: string | null;
-
-  /**
    * Definition references used for UI representation.
    */
   readonly definition: StepExecutionDefinition;
@@ -362,7 +357,6 @@ export class StepExecutionNode {
   /** Creates an execution node with the given values. */
   private constructor(
     id: string,
-    parent: string | null,
     definition: StepExecutionDefinition,
     input: unknown,
     state: NodeState = "pending",
@@ -372,7 +366,6 @@ export class StepExecutionNode {
     error?: unknown,
   ) {
     this.id = id;
-    this.parent = parent;
     this.definition = definition;
     this.input = input;
     this.state = state;
@@ -387,11 +380,9 @@ export class StepExecutionNode {
     workflow: Workflow<string, Record<string, any>, Record<string, any>>,
     step: Step<string, string>,
     input: unknown,
-    parent: string | null = null,
   ): StepExecutionNode {
     return new StepExecutionNode(
       `${step.name}-${StepExecutionNode.nextId++}`,
-      parent,
       {workflow, step},
       input,
     );
@@ -399,26 +390,26 @@ export class StepExecutionNode {
 
   /** Returns a copy with a changed state. */
   withState(state: NodeState): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.definition, this.input, state, this.progress, this.message, this.output, this.error);
+    return new StepExecutionNode(this.id, this.definition, this.input, state, this.progress, this.message, this.output, this.error);
   }
 
   /** Returns a copy with changed progress. */
   withProgress(progress: number): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.definition, this.input, this.state, progress, this.message, this.output, this.error);
+    return new StepExecutionNode(this.id, this.definition, this.input, this.state, progress, this.message, this.output, this.error);
   }
 
   /** Returns a copy with a changed message. */
   withMessage(message: string | undefined): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.definition, this.input, this.state, this.progress, message, this.output, this.error);
+    return new StepExecutionNode(this.id, this.definition, this.input, this.state, this.progress, message, this.output, this.error);
   }
 
   /** Returns a copy with output. */
   withOutput(output: unknown): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.definition, this.input, this.state, this.progress, this.message, output, this.error);
+    return new StepExecutionNode(this.id, this.definition, this.input, this.state, this.progress, this.message, output, this.error);
   }
 
   /** Returns a copy with an error. */
   withError(error: unknown): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.definition, this.input, this.state, this.progress, this.message, this.output, error);
+    return new StepExecutionNode(this.id, this.definition, this.input, this.state, this.progress, this.message, this.output, error);
   }
 }
