@@ -64,11 +64,6 @@ export interface StepOperation<Input = unknown, Output = unknown> {
 export type StepErrorHandling = "rollback" | "continue";
 
 /**
- * Defines what a step executes.
- */
-export type StepKind = "operation" | "workflow";
-
-/**
  * Defines whether a step processes one input or an input array.
  */
 export type StepCardinality = "single" | "array";
@@ -149,21 +144,6 @@ export type OperationStep<
 > = Step<Name, Dependency> & StepExecutionMode & {
   readonly kind: "operation";
   readonly operation: StepOperation<Input, Output>;
-};
-
-/**
- * A step that executes a nested workflow.
- */
-export type WorkflowStep<
-  Name extends string,
-  NestedStepName extends string,
-  Input extends Record<NestedStepName, any>,
-  Output extends Record<NestedStepName, any>,
-  NestedWorkflow extends Workflow<NestedStepName, Input, Output>,
-  Dependency extends string = never,
-> = Step<Name, Dependency> & StepExecutionMode & {
-  readonly kind: "workflow";
-  readonly workflow: NestedWorkflow;
 };
 
 /**
@@ -295,9 +275,7 @@ export interface ExecutionStatus<OutputData> {
   nodes: StepExecutionNode[]
 }
 
-/**
- * Definition references used to represent an execution node in the UI.
- */
+/** Definition reference used to represent an execution node in the UI. */
 export interface StepExecutionDefinition {
   readonly workflow: Workflow<string, Record<string, any>, Record<string, any>>;
   readonly step: Step<string, string>;

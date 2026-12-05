@@ -1,6 +1,6 @@
-import {BehaviorSubject, Observable, ReplaySubject} from "rxjs";
+import {BehaviorSubject, Observable} from "rxjs";
 import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality} from "./public-types.js"
-import {buildDependencyMap, isOperationStep, isWorkflowStep} from "./utils.js";
+import {buildDependencyMap, isOperationStep} from "./utils.js";
 
 export class WorkflowImpl<
   StepNames extends string,
@@ -14,9 +14,6 @@ export class WorkflowImpl<
     throw new Error("NotImplemented");
   }
 }
-
-
-type ExecutionPlan = (StepExecutionNode | ExecutionPlan)[]
 
 
 export class ExecutedWorkflowImpl<StepName extends string, InputData extends Record<StepName, any>, OutputData extends Record<StepName, any>> implements ExecutedWorkflow<StepName, OutputData> {
@@ -75,8 +72,8 @@ function buildExecutionPlan<
 >(
   workflow: Workflow<StepName, InputData, any>,
   input: InputData,
-): ExecutionPlan {
-  let result: ExecutionPlan = [];
+): StepExecutionNode[] {
+  let result: StepExecutionNode[] = [];
   const orderedStepNames = getLinearizedStepNames(workflow.steps);
 
   for (const name of orderedStepNames) {
@@ -88,13 +85,8 @@ function buildExecutionPlan<
       for (const singleInput of inputs) {
         result.push(StepExecutionNode.new(workflow, step, singleInput))
       }
-    } else if (isWorkflowStep(step)) {
-      // the step is nested workflow
-      const inputs: unknown[] = prepareInputData(input[step.name], step.cardinality);
-      for (const singleInput of inputs) {
-        const subWorkflowPlan = buildExecutionPlan(step.workflow, singleInput as Record<string, any>);
-        result.push(subWorkflowPlan);
-      }
+    } else {
+      throw new Error("Unsupported workflow operation definition object")
     }
   }
 

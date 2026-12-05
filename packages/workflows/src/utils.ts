@@ -3,7 +3,6 @@ import type {
   OperationStep,
   Step,
   StepDependency,
-  WorkflowStep,
 } from "./public-types.js";
 
 /**
@@ -18,20 +17,6 @@ export function isOperationStep<
   step: Step<Name, Dependency>,
 ): step is OperationStep<Name, unknown, unknown, Dependency> {
   return "kind" in step && step.kind === "operation";
-}
-
-/**
- * Returns whether the step executes a nested workflow.
- *
- * The predicate is a type guard and can be used for discriminant narrowing.
- */
-export function isWorkflowStep<
-  Name extends string,
-  Dependency extends string = string,
->(
-  step: Step<Name, Dependency>,
-): step is WorkflowStep<Name, string, Record<string, any>, Record<string, any>, any, Dependency> {
-  return "kind" in step && step.kind === "workflow";
 }
 
 /**
