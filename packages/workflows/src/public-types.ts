@@ -200,8 +200,7 @@ export type ExecutedWorkflowState =
   | "completed"
   | "error"
   | "rolling-back"
-  | "rolled-back"
-  | "rollback-failed";
+  | "rolled-back";
 
 /**
  * one-shot execution of the workflow. After usage it cannot be used again but could be rollbacked.
