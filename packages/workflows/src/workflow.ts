@@ -1,4 +1,4 @@
-import {BehaviorSubject, concatMap, Observable, of, OperatorFunction} from "rxjs";
+import {BehaviorSubject, catchError, concatMap, filter, last, map, Observable, of, OperatorFunction, takeLast, tap} from "rxjs";
 import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState} from "./public-types.js"
 import {buildDependencyMap, isOperationStep} from "./utils.js";
 
@@ -41,7 +41,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     if (this.progressFeeder.getValue().status.state !== "not-started") {
       throw new Error("Execution cannot be started twice");
     }
-    this.updateProgressState("running");
+    this.updateExecutionState("running");
 
     let status = this.progressFeeder.getValue().status;
     let stepExecutionOrder = status.nodes.map(n => n.id);
@@ -81,21 +81,72 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     return this.progressFeeder.getValue().status;
   }
 
+  /**
+   * build the step exection pipe
+   */
   private buildStepExecution(nodeId: string): OperatorFunction<ExecutionStatus<OutputData>, ExecutionStatus<OutputData>> {
     return inp => {
       return inp.pipe(
         concatMap(status => {
-          const node = status.nodes.find(n => n.id === nodeId);
-          if (!node) {
-            throw new Error("Critical error: node '${nodeId}' is not defined");
+          // get the node from status
+          let node = this.getNodeById(status.nodes, nodeId);
+          const step = node.definition.step;
+
+          // check the node type is supported (only operation node is supported now)
+          if (!isOperationStep(step)) {
+            throw new Error("Unsupported step type");
           }
-          return of(status)
+          // execute the operation
+          return step.operation.execute(node.input).pipe(
+            // notify progress
+            tap(progress => {
+              if (progress.type === "progress") {
+                node = node!.withProgress(progress.progress).withMessage(progress.message);
+              }
+            }),
+            // catch error
+            tap(progress => {
+              if (progress.type === "error") {
+                throw progress.error
+              }
+            }),
+            // take the "complete" message
+            filter(progress => progress.type === "complete"),
+            last(),
+            map(progress => {
+              node = node!.withOutput(progress.output).withProgress(1).withState("completed");
+              return this.notifyNodeProgress(node);
+            }),
+            // if an error is thrown, decide what to do next
+            catchError(err => {
+              // mark step as failed first
+              const status = this.progressFeeder.getValue().status;
+              let node = this.getNodeById(status.nodes, nodeId).withState("failed").withError(err);
+              const newStatus = this.notifyNodeProgress(node);
+              if ((step.errorHandling ?? "rollback") === "rollback") {
+                // do not contiue, propagate error. Logic upside of this level runs rollback
+                throw err;
+              }
+              return of(newStatus);
+            })
+          )
         })
       );
     }
   }
 
-  private updateProgressState(state: ExecutedWorkflowState): void {
+  private getNodeById(nodes: StepExecutionNode[], nodeId: string): StepExecutionNode {
+    let node = nodes.find(n => n.id === nodeId);
+    if (!node) {
+      throw new Error("Critical error: node '${nodeId}' is not defined");
+    }
+    return node;
+  }
+
+  /**
+   * update the workflow execution state and emit the update
+   */
+  private updateExecutionState(state: ExecutedWorkflowState): void {
     const currentMsg = this.progressFeeder.getValue();
     if (currentMsg.type !== "progress") {
       throw Error("The last progress message is not type of 'progress'")
@@ -109,6 +160,24 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
       }
     }
     this.progressFeeder.next(newMsg);
+  }
+
+  private notifyNodeProgress(node: StepExecutionNode): ExecutionStatus<OutputData> {
+    let currentStatus = this.progressFeeder.getValue().status;
+    let output = currentStatus.output;
+    const nodes = currentStatus.nodes.map(n => n.id === node.id ? node : n);
+
+    const newStatus: ExecutionStatus<OutputData> = {
+      output,
+      state: currentStatus.state,
+      nodes
+    }
+
+    this.progressFeeder.next({
+      type: "progress",
+      status: newStatus
+    });
+    return newStatus;
   }
 }
 
@@ -184,4 +253,11 @@ function getLinearizedStepNames<StepName extends string>(
   }
 
   return result;
+}
+
+/**
+ * check node can be executed
+ */
+function checkDependencies(nodes: StepExecutionNode[], testedNode: StepExecutionNode): boolean {
+  throw new Error("NotImplemented");
 }
