@@ -103,7 +103,7 @@ export type StepDependency<Name extends string> =
  * @typeParam Input Workflow input type.
  * @typeParam Results Workflow results type.
  */
-interface Step<
+export interface Step<
   Name extends string,
   Dependency extends string = never,
 > {
@@ -177,7 +177,7 @@ export type WorkflowStep<
  * @typeParam StepNames Union of valid step names in the workflow.
  */
 export type StepMap<StepName extends string> = {
-  readonly [Name in StepName]: Step<Name>;
+  readonly [Name in StepName]: Step<Name, never>;
 };
 
 /**
@@ -224,20 +224,16 @@ export type ExecutedWorkflowState =
   | "rollback-failed";
 
 /**
- * one-shot execution of the workflow. After usage it cannot be used again!
+ * one-shot execution of the workflow. After usage it cannot be used again but could be rollbacked.
  */
 export interface ExecutedWorkflow<
   StepName extends string,
   OutputData extends Record<StepName, unknown>
 > {
   /**
-   * stream the execution progress
+   * stream the execution progress. Always return last known state as the first item.
    */
   readonly progress$: Observable<ExecutionProgressMessage<OutputData>>;
-  /**
-   * current state of the execution.
-   */
-  readonly state: ExecutedWorkflowState;
   /**
    * execute the workflow with given input and return the Result.
    *
@@ -250,12 +246,16 @@ export interface ExecutedWorkflow<
    * If the execution failed, the `ExecutionError` is thrown as the error.
    *
    * If the `started` flag is `true`, call of this methods ends with an `Error`.
+   *
+   * Returns copy of the `progress$`
    */
-  start(): void;
+  start(): Observable<ExecutionProgressMessage<OutputData>>;
   /**
    * rollback finished steps. The state update feed is sent into the `progress$` observable.
+   *
+   * Returns copy of the `progress$`
    */
-  rollback(): void;
+  rollback(): Observable<ExecutionProgressMessage<OutputData>>;
 
   /**
    * mark workflow as completed and close the `progress$` observable.
@@ -264,28 +264,36 @@ export interface ExecutedWorkflow<
   /**
    * return current state of the execution
    */
-  getNodes(): ExecutionNode[];
+  getCurrentStatus(): ExecutionStatus<OutputData>;
 }
 
-
+/**
+ * messages fed by the `progress$`
+ */
 export type ExecutionProgressMessage<OutputData> =
   | {
     type: "progress"
-    state: ExecutedWorkflowState,
-    nodeStatus: ExecutionNode[],
+    status: ExecutionStatus<OutputData>,
   }
   | {
     type: "completed",
-    state: ExecutedWorkflowState,
-    nodeStatus: ExecutionNode[],
+    status: ExecutionStatus<OutputData>,
     output: OutputData,
   }
   | {
     type: "error",
-    state: ExecutedWorkflowState,
+    status: ExecutionStatus<OutputData>,
     error: unknown,
-    message?: string
+    failedNode: StepExecutionNode,
+    message?: string,
   };
+
+
+export interface ExecutionStatus<OutputData> {
+  state: ExecutedWorkflowState;
+  output: Partial<OutputData>
+  nodes: StepExecutionNode[]
+}
 
 
 /**
@@ -313,11 +321,16 @@ export type NodeState =
   | "unreachable";
 
 
-export class ExecutionNode {
+export class StepExecutionNode {
   /**
    * unique step id
    */
   readonly id: string;
+
+  /**
+   * id of the parent status in the execution tree
+   */
+  readonly parent: string | null;
 
   /**
    * the original step reference
@@ -342,12 +355,14 @@ export class ExecutionNode {
   /** Creates an execution node with the given values. */
   private constructor(
     id: string,
+    parent: string | null,
     step: Step<string, string>,
     state: NodeState = "pending",
     progress = 0,
     message?: string,
   ) {
     this.id = id;
+    this.parent = parent;
     this.step = step;
     this.state = state;
     this.progress = progress;
@@ -355,25 +370,26 @@ export class ExecutionNode {
   }
 
   /** Creates a new node for the given step. */
-  static new(step: Step<string, string>): ExecutionNode {
-    return new ExecutionNode(
+  static new(step: Step<string, string>, parent: string | null = null): StepExecutionNode {
+    return new StepExecutionNode(
       `${step.name}-${crypto.randomUUID()}`,
+      parent,
       step,
     );
   }
 
   /** Returns a copy with a changed state. */
-  withState(state: NodeState): ExecutionNode {
-    return new ExecutionNode(this.id, this.step, state, this.progress, this.message);
+  withState(state: NodeState): StepExecutionNode {
+    return new StepExecutionNode(this.id, this.parent, this.step, state, this.progress, this.message);
   }
 
   /** Returns a copy with changed progress. */
-  withProgress(progress: number): ExecutionNode {
-    return new ExecutionNode(this.id, this.step, this.state, progress, this.message);
+  withProgress(progress: number): StepExecutionNode {
+    return new StepExecutionNode(this.id, this.parent, this.step, this.state, progress, this.message);
   }
 
   /** Returns a copy with a changed message. */
-  withMessage(message: string | undefined): ExecutionNode {
-    return new ExecutionNode(this.id, this.step, this.state, this.progress, message);
+  withMessage(message: string | undefined): StepExecutionNode {
+    return new StepExecutionNode(this.id, this.parent, this.step, this.state, this.progress, message);
   }
 }
