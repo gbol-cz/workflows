@@ -16,6 +16,9 @@ export class WorkflowImpl<
 }
 
 
+type ExecutionPlan = (StepExecutionNode | ExecutionPlan)[]
+
+
 export class ExecutedWorkflowImpl<StepName extends string, InputData extends Record<StepName, any>, OutputData extends Record<StepName, any>> implements ExecutedWorkflow<StepName, OutputData> {
 
   readonly progress$: Observable<ExecutionProgressMessage<OutputData>>;
@@ -72,21 +75,26 @@ function buildExecutionPlan<
 >(
   workflow: Workflow<StepName, InputData, any>,
   input: InputData,
-  parentId: string | null = null
-): StepExecutionNodeExt[] {
-  let result: StepExecutionNodeExt[] = [];
+): ExecutionPlan {
+  let result: ExecutionPlan = [];
   const orderedStepNames = getLinearizedStepNames(workflow.steps);
 
   for (const name of orderedStepNames) {
     const step = workflow.steps[name];
 
     if (isOperationStep(step)) {
-      const stepInputs: unknown[] = prepareInputData(input[step.name], step.cardinality);
-      for (const input of stepInputs) {
-        result.push(Step)
+      // the step is single operation
+      const inputs = prepareInputData(input[step.name], step.cardinality);
+      for (const singleInput of inputs) {
+        result.push(StepExecutionNode.new(workflow, step, singleInput))
       }
     } else if (isWorkflowStep(step)) {
-      const stepInput: unknown[] = prepareInputData(input[step.name], step.cardinality);
+      // the step is nested workflow
+      const inputs: unknown[] = prepareInputData(input[step.name], step.cardinality);
+      for (const singleInput of inputs) {
+        const subWorkflowPlan = buildExecutionPlan(step.workflow, singleInput as Record<string, any>);
+        result.push(subWorkflowPlan);
+      }
     }
   }
 
