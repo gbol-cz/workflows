@@ -335,6 +335,8 @@ export type NodeState =
  * A single step definition can has multiple `StepExecutionNode` when `cardinality` is `array`.
  */
 export class StepExecutionNode {
+  private static nextId = 1;
+
   /**
    * unique step id
    */
@@ -411,7 +413,7 @@ export class StepExecutionNode {
     parent: string | null = null,
   ): StepExecutionNode {
     return new StepExecutionNode(
-      `${step.name}-${crypto.randomUUID()}`,
+      `${step.name}-${StepExecutionNode.nextId++}`,
       parent,
       {workflow, step},
       input,
