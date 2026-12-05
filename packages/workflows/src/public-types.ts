@@ -177,7 +177,7 @@ export type WorkflowStep<
  * @typeParam StepNames Union of valid step names in the workflow.
  */
 export type StepMap<StepName extends string> = {
-  readonly [Name in StepName]: Step<Name, never>;
+  readonly [Name in StepName]: Step<Name, StepName>;
 };
 
 /**
@@ -320,7 +320,12 @@ export type NodeState =
   | "skipped"
   | "unreachable";
 
-
+/**
+ * a single execution step of executed workflow.
+ * It has reference to the original step definition and workflow definition (a workflow execution
+ * can has nodes from multiple workflows because of nesting).
+ * A single step definition can has multiple `StepExecutionNode` when `cardinality` is `array`.
+ */
 export class StepExecutionNode {
   /**
    * unique step id
@@ -331,6 +336,11 @@ export class StepExecutionNode {
    * id of the parent status in the execution tree
    */
   readonly parent: string | null;
+
+  /**
+   * workflow where the step belongs to
+   */
+  readonly workflow: Workflow<string, Record<string, any>, Record<string, any>>;
 
   /**
    * the original step reference
@@ -356,6 +366,7 @@ export class StepExecutionNode {
   private constructor(
     id: string,
     parent: string | null,
+    workflow: Workflow<string, Record<string, any>, Record<string, any>>,
     step: Step<string, string>,
     state: NodeState = "pending",
     progress = 0,
@@ -363,6 +374,7 @@ export class StepExecutionNode {
   ) {
     this.id = id;
     this.parent = parent;
+    this.workflow = workflow;
     this.step = step;
     this.state = state;
     this.progress = progress;
@@ -370,26 +382,31 @@ export class StepExecutionNode {
   }
 
   /** Creates a new node for the given step. */
-  static new(step: Step<string, string>, parent: string | null = null): StepExecutionNode {
+  static new(
+    workflow: Workflow<string, Record<string, any>, Record<string, any>>,
+    step: Step<string, string>,
+    parent: string | null = null,
+  ): StepExecutionNode {
     return new StepExecutionNode(
       `${step.name}-${crypto.randomUUID()}`,
       parent,
+      workflow,
       step,
     );
   }
 
   /** Returns a copy with a changed state. */
   withState(state: NodeState): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.step, state, this.progress, this.message);
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, state, this.progress, this.message);
   }
 
   /** Returns a copy with changed progress. */
   withProgress(progress: number): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.step, this.state, progress, this.message);
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.state, progress, this.message);
   }
 
   /** Returns a copy with a changed message. */
   withMessage(message: string | undefined): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.step, this.state, this.progress, message);
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.state, this.progress, message);
   }
 }
