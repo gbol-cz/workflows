@@ -1,5 +1,5 @@
-import {BehaviorSubject, Observable} from "rxjs";
-import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality} from "./public-types.js"
+import {BehaviorSubject, concatMap, Observable, of, OperatorFunction} from "rxjs";
+import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState} from "./public-types.js"
 import {buildDependencyMap, isOperationStep} from "./utils.js";
 
 export class WorkflowImpl<
@@ -38,7 +38,35 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   }
 
   start(): Observable<ExecutionProgressMessage<OutputData>> {
-    throw new Error("NotImplemented");
+    if (this.progressFeeder.getValue().status.state !== "not-started") {
+      throw new Error("Execution cannot be started twice");
+    }
+    this.updateProgressState("running");
+
+    let status = this.progressFeeder.getValue().status;
+    let stepExecutionOrder = status.nodes.map(n => n.id);
+
+    let observable = of(status);
+
+    for (const stepName of stepExecutionOrder) {
+      observable = observable.pipe(
+        this.buildStepExecution(stepName)
+      );
+    }
+
+    observable.subscribe({
+      next: result => {
+        throw new Error("NotImplemented");
+      },
+      error: err => {
+        throw new Error("NotImplemented");
+      },
+      complete: () => {
+        throw new Error("NotImplemented");
+      }
+    });
+
+    return this.progressFeeder.asObservable();
   }
 
   rollback(): Observable<ExecutionProgressMessage<OutputData>> {
@@ -51,6 +79,36 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
 
   getCurrentStatus(): ExecutionStatus<OutputData> {
     return this.progressFeeder.getValue().status;
+  }
+
+  private buildStepExecution(nodeId: string): OperatorFunction<ExecutionStatus<OutputData>, ExecutionStatus<OutputData>> {
+    return inp => {
+      return inp.pipe(
+        concatMap(status => {
+          const node = status.nodes.find(n => n.id === nodeId);
+          if (!node) {
+            throw new Error("Critical error: node '${nodeId}' is not defined");
+          }
+          return of(status)
+        })
+      );
+    }
+  }
+
+  private updateProgressState(state: ExecutedWorkflowState): void {
+    const currentMsg = this.progressFeeder.getValue();
+    if (currentMsg.type !== "progress") {
+      throw Error("The last progress message is not type of 'progress'")
+    }
+    const newMsg: ExecutionProgressMessage<OutputData> = {
+      type: "progress",
+      status: {
+        state,
+        nodes: currentMsg.status.nodes,
+        output: currentMsg.status.output
+      }
+    }
+    this.progressFeeder.next(newMsg);
   }
 }
 
