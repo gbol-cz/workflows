@@ -348,6 +348,21 @@ export class StepExecutionNode {
   readonly step: Step<string, string>;
 
   /**
+   * Input prepared specifically for this execution node.
+   */
+  readonly input: unknown;
+
+  /**
+   * Output produced by this node, when available.
+   */
+  readonly output?: unknown;
+
+  /**
+   * Error produced by this node, when execution or rollback fails.
+   */
+  readonly error?: unknown;
+
+  /**
    * current step state
    */
   readonly state: NodeState;
@@ -368,23 +383,30 @@ export class StepExecutionNode {
     parent: string | null,
     workflow: Workflow<string, Record<string, any>, Record<string, any>>,
     step: Step<string, string>,
+    input: unknown,
     state: NodeState = "pending",
     progress = 0,
     message?: string,
+    result?: unknown,
+    error?: unknown,
   ) {
     this.id = id;
     this.parent = parent;
     this.workflow = workflow;
     this.step = step;
+    this.input = input;
     this.state = state;
     this.progress = progress;
     this.message = message;
+    this.output = result;
+    this.error = error;
   }
 
   /** Creates a new node for the given step. */
   static new(
     workflow: Workflow<string, Record<string, any>, Record<string, any>>,
     step: Step<string, string>,
+    input: unknown,
     parent: string | null = null,
   ): StepExecutionNode {
     return new StepExecutionNode(
@@ -392,21 +414,32 @@ export class StepExecutionNode {
       parent,
       workflow,
       step,
+      input,
     );
   }
 
   /** Returns a copy with a changed state. */
   withState(state: NodeState): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, state, this.progress, this.message);
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.input, state, this.progress, this.message, this.output, this.error);
   }
 
   /** Returns a copy with changed progress. */
   withProgress(progress: number): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.state, progress, this.message);
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.input, this.state, progress, this.message, this.output, this.error);
   }
 
   /** Returns a copy with a changed message. */
   withMessage(message: string | undefined): StepExecutionNode {
-    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.state, this.progress, message);
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.input, this.state, this.progress, message, this.output, this.error);
+  }
+
+  /** Returns a copy with output. */
+  withOutput(output: unknown): StepExecutionNode {
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.input, this.state, this.progress, this.message, output, this.error);
+  }
+
+  /** Returns a copy with an error. */
+  withError(error: unknown): StepExecutionNode {
+    return new StepExecutionNode(this.id, this.parent, this.workflow, this.step, this.input, this.state, this.progress, this.message, this.result, error);
   }
 }
