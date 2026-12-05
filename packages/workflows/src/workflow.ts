@@ -23,7 +23,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   private progressFeeder: BehaviorSubject<ExecutionProgressMessage<OutputData>>;
 
   private constructor(private workflow: Workflow<StepName, InputData, OutputData>, private input: InputData) {
-    const executionPlan = this.buildExecutionPlan();
+    const executionPlan = buildExecutionPlan(workflow, input);
     const initialStatus: ExecutionStatus<OutputData> = {
       state: "not-started",
       nodes: executionPlan,
@@ -51,13 +51,6 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
 
   getCurrentStatus(): ExecutionStatus<OutputData> {
     return this.progressFeeder.getValue().status;
-  }
-
-  private buildExecutionPlan(): StepExecutionNode[] {
-    const orderedStepNames = getLinearizedStepNames(this.workflow.steps);
-    const result: StepExecutionNode[] = [];
-
-    return result;
   }
 }
 
