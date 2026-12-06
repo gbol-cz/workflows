@@ -117,6 +117,10 @@ export interface Step<
    * Error handling behavior when the step fails. Defaults to `rollback`.
    */
   readonly errorHandling?: StepErrorHandling;
+  /**
+   * optional callback for checking if the step should be skipped
+   */
+  readonly skipIf?: (inputData: Record<Name | Dependency, unknown>, outputData: Record<Name | Dependency, unknown>) => boolean;
 }
 
 export interface SingleStep {

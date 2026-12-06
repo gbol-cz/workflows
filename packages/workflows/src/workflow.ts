@@ -96,6 +96,12 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
           if (!isOperationStep(step)) {
             throw new Error("Unsupported step type");
           }
+          if (step.skipIf && step.skipIf(this.input, this.progressFeeder.getValue().status.output)) {
+            return of(this.notifyNodeProgress(node.withState("skipped")));
+          }
+          if (!checkDependencies(this.progressFeeder.getValue().status.nodes, node)) {
+            return of(this.notifyNodeProgress(node.withState("unreachable")));
+          }
           // execute the operation
           node = node.withState("running");
           this.notifyNodeProgress(node);
@@ -122,8 +128,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
             map(progress => {
               node = node!.withOutput(progress.output).withProgress(1).withState("completed");
               this.notifyNodeProgress(node);
-              this.updateExecutionState("running", {[node.definition.step.name as any]: progress.output as any})
-              // TODO: update output data on execution
+              return this.notifyOutputUpdate(node.definition.step as Step<StepName>, progress.output)
             }),
             // if an error is thrown, decide what to do next
             catchError(err => {
@@ -150,34 +155,38 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     return node;
   }
 
+  private notifyOutputUpdate(step: Step<StepName, string>, data: any): ExecutionStatus<OutputData> {
+    const output = this.progressFeeder.getValue().status.output;
+    if (isOperationStep(step)) {
+      if (step.cardinality === "single") {
+        output[step.name] = data;
+      } else if (step.cardinality === "array") {
+        if (output[step.name] === undefined) {
+          output[step.name] = [] as any;
+        }
+        output[step.name].push(data);
+      }
+    }
+    return this.notifyProgressStatus({output});
+  }
+
   /**
    * update the workflow execution state and emit the update
    */
-  private updateExecutionState(state: ExecutedWorkflowState, outputDataPatch: Partial<OutputData> = {}): void {
-    const currentMsg = this.progressFeeder.getValue();
-    if (currentMsg.type !== "progress") {
-      throw Error("The last progress message is not type of 'progress'")
-    }
-    const newMsg: ExecutionProgressMessage<OutputData> = {
-      type: "progress",
-      status: {
-        state,
-        nodes: currentMsg.status.nodes,
-        output: Object.assign({}, currentMsg.status.output, outputDataPatch)
-      }
-    }
-    this.progressFeeder.next(newMsg);
+  private updateExecutionState(state: ExecutedWorkflowState): ExecutionStatus<OutputData> {
+    return this.notifyProgressStatus({state});
   }
 
   private notifyNodeProgress(node: StepExecutionNode): ExecutionStatus<OutputData> {
-    let currentStatus = this.progressFeeder.getValue().status;
-    let output = currentStatus.output;
-    const nodes = currentStatus.nodes.map(n => n.id === node.id ? node : n);
+    const nodes = this.progressFeeder.getValue().status.nodes.map(n => n.id === node.id ? node : n);
+    return this.notifyProgressStatus({nodes});
+  }
 
+  private notifyProgressStatus(statusUpdate: Partial<ExecutionStatus<OutputData>>): ExecutionStatus<OutputData> {
+    let currentStatus = this.progressFeeder.getValue().status;
     const newStatus: ExecutionStatus<OutputData> = {
-      output,
-      state: currentStatus.state,
-      nodes
+      ...currentStatus,
+      ...statusUpdate,
     }
 
     this.progressFeeder.next({
@@ -186,7 +195,9 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     });
     return newStatus;
   }
+
 }
+
 
 /**
  * build execution plan for a workflow.
