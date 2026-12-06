@@ -1,4 +1,4 @@
-import {BehaviorSubject, catchError, concatMap, filter, last, map, Observable, of, OperatorFunction, takeLast, tap} from "rxjs";
+import {BehaviorSubject, catchError, concatMap, filter, last, map, Observable, of, OperatorFunction, take, takeLast, tap} from "rxjs";
 import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState} from "./public-types.js"
 import {buildDependencyMap, isOperationStep} from "./utils.js";
 
@@ -97,31 +97,38 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
             throw new Error("Unsupported step type");
           }
           // execute the operation
+          node = node.withState("running");
+          this.notifyNodeProgress(node);
           return step.operation.execute(node.input).pipe(
             // notify progress
             tap(progress => {
               if (progress.type === "progress") {
                 node = node!.withProgress(progress.progress).withMessage(progress.message);
+                this.notifyNodeProgress(node);
               }
             }),
             // catch error
             tap(progress => {
               if (progress.type === "error") {
+                node = node.withMessage(progress.message).withState("failed");
+                this.notifyNodeProgress(node);
                 throw progress.error
               }
             }),
             // take the "complete" message
             filter(progress => progress.type === "complete"),
-            last(),
+            // At least one message MUST be emitted. This is contract.
+            take(1),
             map(progress => {
               node = node!.withOutput(progress.output).withProgress(1).withState("completed");
-              return this.notifyNodeProgress(node);
+              this.notifyNodeProgress(node);
+              this.updateExecutionState("running", {[node.definition.step.name as any]: progress.output as any})
+              // TODO: update output data on execution
             }),
             // if an error is thrown, decide what to do next
             catchError(err => {
               // mark step as failed first
-              const status = this.progressFeeder.getValue().status;
-              let node = this.getNodeById(status.nodes, nodeId).withState("failed").withError(err);
+              node = node.withState("failed").withError(err);
               const newStatus = this.notifyNodeProgress(node);
               if ((step.errorHandling ?? "rollback") === "rollback") {
                 // do not contiue, propagate error. Logic upside of this level runs rollback
@@ -138,7 +145,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   private getNodeById(nodes: StepExecutionNode[], nodeId: string): StepExecutionNode {
     let node = nodes.find(n => n.id === nodeId);
     if (!node) {
-      throw new Error("Critical error: node '${nodeId}' is not defined");
+      throw new Error(`Critical error: node '${nodeId}' is not defined`);
     }
     return node;
   }
@@ -146,7 +153,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   /**
    * update the workflow execution state and emit the update
    */
-  private updateExecutionState(state: ExecutedWorkflowState): void {
+  private updateExecutionState(state: ExecutedWorkflowState, outputDataPatch: Partial<OutputData> = {}): void {
     const currentMsg = this.progressFeeder.getValue();
     if (currentMsg.type !== "progress") {
       throw Error("The last progress message is not type of 'progress'")
@@ -156,7 +163,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
       status: {
         state,
         nodes: currentMsg.status.nodes,
-        output: currentMsg.status.output
+        output: Object.assign({}, currentMsg.status.output, outputDataPatch)
       }
     }
     this.progressFeeder.next(newMsg);
