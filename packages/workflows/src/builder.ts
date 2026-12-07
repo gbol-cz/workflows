@@ -6,13 +6,15 @@ import {
   StepOperation,
   StepMap,
   StepCardinality,
+  Step,
   Workflow,
 } from "./public-types.js";
 import {WorkflowImpl} from "./workflow.js";
 
 
-type StepOptions<Dependency extends string> = {
+type StepOptions<Name extends string, Dependency extends string> = {
   readonly cardinality?: StepCardinality;
+  readonly skipIf?: Step<Name, Dependency>["skipIf"];
   readonly dependencies?: readonly StepDependency<Dependency>[];
   readonly errorHandling?: StepErrorHandling;
   readonly arrayExecutionErrorPolicy?: ArrayExecutionErrorPolicy;
@@ -42,7 +44,7 @@ export class WorkflowBuilder<
   >(
     name: Name,
     operation: StepOperation<Input, Output>,
-    options: StepOptions<Dependency> = {},
+    options: StepOptions<Name, Dependency> = {},
   ): WorkflowBuilder<
     StepName | Name,
     InputData & Record<Name, Input>,
@@ -54,6 +56,7 @@ export class WorkflowBuilder<
       operation,
       cardinality: options.cardinality ?? "single",
       ...(options.dependencies === undefined ? {} : {dependencies: options.dependencies}),
+      ...(options.skipIf === undefined ? {} : {skipIf: options.skipIf}),
       ...(options.errorHandling === undefined ? {} : {errorHandling: options.errorHandling}),
       ...(options.arrayExecutionErrorPolicy === undefined
         ? {}
