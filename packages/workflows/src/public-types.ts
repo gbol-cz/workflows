@@ -267,7 +267,7 @@ export type ExecutionProgressMessage<OutputData> =
     type: "error",
     status: ExecutionStatus<OutputData>,
     error: unknown,
-    failedNode: StepExecutionNode,
+    failedNode?: StepExecutionNode,
     message?: string,
   };
 

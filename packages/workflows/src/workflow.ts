@@ -1,6 +1,6 @@
 import {BehaviorSubject, catchError, concatMap, filter, last, map, Observable, of, OperatorFunction, take, takeLast, tap} from "rxjs";
 import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState} from "./public-types.js"
-import {buildDependencyMap, isOperationStep} from "./utils.js";
+import {buildDependencyMap, isOperationStep, normalizeDependency} from "./utils.js";
 
 export class WorkflowImpl<
   StepNames extends string,
@@ -41,10 +41,10 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     if (this.progressFeeder.getValue().status.state !== "not-started") {
       throw new Error("Execution cannot be started twice");
     }
-    this.updateExecutionState("running");
+    this.notifyExecutionStateChange("running");
 
     let status = this.progressFeeder.getValue().status;
-    let stepExecutionOrder = status.nodes.map(n => n.id);
+    let stepExecutionOrder = status.nodes.map(n => n.definition.step.name);
 
     let observable = of(status);
 
@@ -56,13 +56,19 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
 
     observable.subscribe({
       next: result => {
-        throw new Error("NotImplemented");
+        this.notifyCompletion(result.output as OutputData);
       },
       error: err => {
-        throw new Error("NotImplemented");
+        if (err instanceof NodeError) {
+          this.notifyError(err, err.node, err.message);
+        } else {
+          this.notifyError(err);
+        }
+        // execution compensation operation
+        this.rollback();
       },
       complete: () => {
-        throw new Error("NotImplemented");
+        console.log("Workflow execution is complete");
       }
     });
 
@@ -96,52 +102,62 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
           if (!isOperationStep(step)) {
             throw new Error("Unsupported step type");
           }
-          if (step.skipIf && step.skipIf(this.input, this.progressFeeder.getValue().status.output)) {
-            return of(this.notifyNodeProgress(node.withState("skipped")));
-          }
-          if (!checkDependencies(this.progressFeeder.getValue().status.nodes, node)) {
+          if (!checkDependencies(status.nodes, node)) {
             return of(this.notifyNodeProgress(node.withState("unreachable")));
           }
           // execute the operation
           node = node.withState("running");
           this.notifyNodeProgress(node);
-          return step.operation.execute(node.input).pipe(
-            // notify progress
-            tap(progress => {
-              if (progress.type === "progress") {
-                node = node!.withProgress(progress.progress).withMessage(progress.message);
-                this.notifyNodeProgress(node);
-              }
+          return of(status).pipe(
+            filter(status => {
+              return !step.skipIf || step.skipIf(this.input, status.output)
             }),
-            // catch error
-            tap(progress => {
-              if (progress.type === "error") {
-                node = node.withMessage(progress.message).withState("failed");
-                this.notifyNodeProgress(node);
-                throw progress.error
-              }
-            }),
-            // take the "complete" message
-            filter(progress => progress.type === "complete"),
-            // At least one message MUST be emitted. This is contract.
-            take(1),
-            map(progress => {
-              node = node!.withOutput(progress.output).withProgress(1).withState("completed");
-              this.notifyNodeProgress(node);
-              return this.notifyOutputUpdate(node.definition.step as Step<StepName>, progress.output)
-            }),
-            // if an error is thrown, decide what to do next
-            catchError(err => {
-              // mark step as failed first
-              node = node.withState("failed").withError(err);
-              const newStatus = this.notifyNodeProgress(node);
-              if ((step.errorHandling ?? "rollback") === "rollback") {
-                // do not contiue, propagate error. Logic upside of this level runs rollback
-                throw err;
-              }
-              return of(newStatus);
+            concatMap(status => {
+              return step.operation.execute(node.input).pipe(
+                // notify progress
+                tap(progress => {
+                  if (progress.type === "progress") {
+                    node = node!.withProgress(progress.progress).withMessage(progress.message);
+                    this.notifyNodeProgress(node);
+                  }
+                }),
+                // catch error
+                tap(progress => {
+                  if (progress.type === "error") {
+                    throw new OperationError(progress.error, progress.message);
+                  }
+                }),
+                // take the "complete" message
+                filter(progress => progress.type === "complete"),
+                // At least one message MUST be emitted. This is contract.
+                take(1),
+                map(progress => {
+                  node = node!.withOutput(progress.output).withProgress(1).withState("completed");
+                  this.notifyNodeProgress(node);
+                  return this.notifyOutputUpdate(node.definition.step as Step<StepName>, progress.output)
+                }),
+                // if an error is thrown, decide what to do next
+                catchError(err => {
+                  // mark step as failed first
+                  node = node.withState("failed");
+                  let message: string | undefined = undefined;
+
+                  if (err instanceof OperationError) {
+                    node = node.withError(err.error).withMessage(err.message);
+                    message = err.message;
+                  } else {
+                    node = node.withError(err);
+                  }
+                  const newStatus = this.notifyNodeProgress(node);
+                  if ((step.errorHandling ?? "rollback") === "rollback") {
+                    // do not contiue, propagate error. Logic upside of this level runs rollback
+                    throw new NodeError(node, err, message);
+                  }
+                  return of(newStatus);
+                })
+              )
             })
-          )
+          );
         })
       );
     }
@@ -156,7 +172,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   }
 
   private notifyOutputUpdate(step: Step<StepName, string>, data: any): ExecutionStatus<OutputData> {
-    const output = this.progressFeeder.getValue().status.output;
+    const output = {...this.progressFeeder.getValue().status.output};
     if (isOperationStep(step)) {
       if (step.cardinality === "single") {
         output[step.name] = data;
@@ -164,7 +180,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
         if (output[step.name] === undefined) {
           output[step.name] = [] as any;
         }
-        output[step.name].push(data);
+        output[step.name] = [...output[step.name] as any[], data] as any;
       }
     }
     return this.notifyProgressStatus({output});
@@ -173,8 +189,38 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   /**
    * update the workflow execution state and emit the update
    */
-  private updateExecutionState(state: ExecutedWorkflowState): ExecutionStatus<OutputData> {
+  private notifyExecutionStateChange(state: ExecutedWorkflowState): ExecutionStatus<OutputData> {
     return this.notifyProgressStatus({state});
+  }
+
+  private notifyCompletion(output: OutputData): ExecutionStatus<OutputData> {
+    const msg: ExecutionProgressMessage<OutputData> = {
+      type: "completed",
+      output,
+      status: {
+        ...this.progressFeeder.getValue().status,
+        state: "completed",
+      },
+    };
+
+    this.sendNotification(msg);
+    return msg.status;
+  }
+
+  private notifyError(error: unknown, failedNode?: StepExecutionNode, message?: string): ExecutionStatus<OutputData> {
+    const msg: ExecutionProgressMessage<OutputData> = {
+      type: "error",
+      error,
+      failedNode,
+      message,
+      status: {
+        ...this.progressFeeder.getValue().status,
+        state: "error",
+      },
+    };
+
+    this.sendNotification(msg);
+    return msg.status;
   }
 
   private notifyNodeProgress(node: StepExecutionNode): ExecutionStatus<OutputData> {
@@ -183,19 +229,58 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   }
 
   private notifyProgressStatus(statusUpdate: Partial<ExecutionStatus<OutputData>>): ExecutionStatus<OutputData> {
-    let currentStatus = this.progressFeeder.getValue().status;
+    let currentStatus: ExecutionStatus<OutputData>;
+    try {
+      currentStatus = this.progressFeeder.getValue().status;
+    } catch (err) {
+      throw new WorkflowRuntimeError(err);
+    }
     const newStatus: ExecutionStatus<OutputData> = {
       ...currentStatus,
       ...statusUpdate,
     }
-
-    this.progressFeeder.next({
+    this.sendNotification({
       type: "progress",
       status: newStatus
     });
     return newStatus;
   }
 
+  private sendNotification(msg: ExecutionProgressMessage<OutputData>): void {
+    try {
+      this.progressFeeder.next(msg);
+    } catch (err) {
+      console.error("Cannot notify the feeder with new progress message", msg);
+    }
+  }
+}
+
+
+/**
+ * local operation error wrapper for the error propagation
+ */
+class OperationError extends Error {
+  constructor(readonly error: unknown, message?: string) {
+    super(message);
+  }
+}
+
+/**
+ * node fail error
+ */
+class NodeError extends Error {
+  constructor(readonly node: StepExecutionNode, readonly error: unknown, message?: string) {
+    super(message);
+  }
+}
+
+/**
+ * whole workflow fails because of some horrible programming error
+ */
+class WorkflowRuntimeError extends Error {
+  constructor(readonly error?: unknown, message?: string) {
+    super(message);
+  }
 }
 
 
@@ -277,5 +362,12 @@ function getLinearizedStepNames<StepName extends string>(
  * check node can be executed
  */
 function checkDependencies(nodes: StepExecutionNode[], testedNode: StepExecutionNode): boolean {
-  throw new Error("NotImplemented");
+  const dependencies = testedNode.definition.step.dependencies?.map(d => normalizeDependency(d)) ?? [];
+  const statusLookup: {[key: string]: boolean} = {};
+
+  for (const node of nodes) {
+    const name = node.definition.step.name;
+    statusLookup[name] = node.state === "completed" || statusLookup[name];
+  }
+  return dependencies.filter(d => d.required).every(d => !!statusLookup[d.step]);
 }
