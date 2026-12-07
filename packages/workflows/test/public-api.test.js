@@ -60,3 +60,40 @@ test("skips the second step when its skip condition matches", async () => {
   assert.equal(secondStepExecuted, false);
   assert.equal(secondStep?.state, "skipped");
 });
+
+test("marks a dependent step unreachable after a continued error", async () => {
+  let secondStepExecuted = false;
+
+  const workflow = WorkflowBuilder.new("continued-error-workflow")
+    .addOperationStep(
+      "first",
+      {
+        execute: () => of({ type: "error", error: new Error("first step failed") }),
+      },
+      { errorHandling: "continue" },
+    )
+    .addOperationStep(
+      "second",
+      {
+        execute: (input) => {
+          secondStepExecuted = true;
+          return of({ type: "complete", output: input * 2 });
+        },
+      },
+      { dependencies: ["first"] },
+    )
+    .build();
+
+  const execution = workflow.prepare({ first: 2, second: 4 });
+  const completed = await firstValueFrom(
+    execution.start().pipe(filter((message) => message.type === "completed")),
+  );
+  const status = execution.getCurrentStatus();
+  const firstStep = status.nodes.find((node) => node.definition.step.name === "first");
+  const secondStep = status.nodes.find((node) => node.definition.step.name === "second");
+
+  assert.deepEqual(completed.output, {});
+  assert.equal(firstStep?.state, "failed");
+  assert.equal(secondStep?.state, "unreachable");
+  assert.equal(secondStepExecuted, false);
+});
