@@ -269,6 +269,16 @@ export type ExecutionProgressMessage<OutputData> =
     error: unknown,
     failedNode?: StepExecutionNode,
     message?: string,
+  }
+  | {
+    type: "rollback-completed",
+    status: ExecutionStatus<OutputData>,
+  }
+  | {
+    type: "rollback-error",
+    status: ExecutionStatus<OutputData>,
+    error: unknown,
+    message?: string,
   };
 
 

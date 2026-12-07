@@ -44,17 +44,19 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     this.notifyExecutionStateChange("running");
 
     let status = this.progressFeeder.getValue().status;
-    let stepExecutionOrder = status.nodes.map(n => n.definition.step.name);
+    let nodeExecutionOrder = status.nodes.map(n => n.id);
 
     let observable = of(status);
 
-    for (const stepName of stepExecutionOrder) {
+    for (const nodeId of nodeExecutionOrder) {
       observable = observable.pipe(
-        this.buildStepExecution(stepName)
+        this.buildStepExecution(nodeId)
       );
     }
 
-    observable.subscribe({
+    observable.pipe(
+      last(),
+    ).subscribe({
       next: result => {
         this.notifyCompletion(result.output as OutputData);
       },
@@ -76,7 +78,33 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   }
 
   rollback(): Observable<ExecutionProgressMessage<OutputData>> {
-    throw new Error("NotImplemented");
+    const status = this.progressFeeder.getValue().status;
+    const currentState = status.state;
+    if (currentState !== "error" && currentState !== "completed") {
+      throw new WorkflowRuntimeError(undefined, "Workflow must be in 'error' or 'completed' state to run the rollback");
+    }
+
+    const executionOrder = status.nodes.filter(s => s.state === "completed").reverse().map(n => n.id);
+    let observable = of(status);
+
+    for (const nodeId of executionOrder) {
+      observable = observable.pipe(
+        this.buildStepRollback(nodeId),
+      );
+    }
+
+    observable.pipe(
+      last(),
+    ).subscribe({
+      complete: () => {
+        this.notifyRollbackCompleted();
+      },
+      error: (err: Error) => {
+        this.notifyRollbackError(err);
+      }
+    })
+
+    return this.progressFeeder.asObservable();
   }
 
   complete(): void {
@@ -163,6 +191,39 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     }
   }
 
+  private buildStepRollback(nodeId: string): OperatorFunction<ExecutionStatus<OutputData>, ExecutionStatus<OutputData>> {
+    return inp => {
+      return inp.pipe(
+        concatMap(status => {
+          const node = this.getNodeById(status.nodes, nodeId);
+          if (node.state !== "completed") {
+            console.warn(`State of node '${nodeId}' is not 'completed'! Skipping rollback`);
+            return of(status);
+          }
+          const step = node.definition.step;
+          // check the node type is supported (only operation node is supported now)
+          if (!isOperationStep(step)) {
+            // this should never happens!!!
+            throw new Error("Unsupported step type");
+          }
+          if (!step.operation.rollback) {
+            /// the step cannot be rollbacked
+            console.info(`Node '${nodeId}' rollback cannot be performed. No rollback logic is defined`);
+            return of(status);
+          }
+          return step.operation.rollback(this.input, status.output).pipe(
+            map(() => {
+              return this.notifyNodeProgress(node.withState("rolled-back"))
+            }),
+            catchError(err => {
+              return of(this.notifyNodeProgress(node.withState("rollback-failed").withError(err)))
+            })
+          )
+        })
+      )
+    }
+  }
+
   private getNodeById(nodes: StepExecutionNode[], nodeId: string): StepExecutionNode {
     let node = nodes.find(n => n.id === nodeId);
     if (!node) {
@@ -203,6 +264,32 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
       },
     };
 
+    this.sendNotification(msg);
+    return msg.status;
+  }
+
+  private notifyRollbackCompleted(): ExecutionStatus<OutputData> {
+    const msg: ExecutionProgressMessage<OutputData> = {
+      type: "rollback-completed",
+      status: {
+        ...this.progressFeeder.getValue().status,
+        state: "rolled-back",
+      },
+    };
+    this.sendNotification(msg);
+    return msg.status;
+  }
+
+  private notifyRollbackError(error: Error): ExecutionStatus<OutputData> {
+    const msg: ExecutionProgressMessage<OutputData> = {
+      type: "rollback-error",
+      status: {
+        ...this.progressFeeder.getValue().status,
+        state: "rolled-back",
+      },
+      error,
+      message: error.message
+    };
     this.sendNotification(msg);
     return msg.status;
   }
