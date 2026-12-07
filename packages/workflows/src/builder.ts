@@ -7,7 +7,6 @@ import {
   StepMap,
   StepCardinality,
   Workflow,
-  WorkflowStep,
 } from "./public-types.js";
 import {WorkflowImpl} from "./workflow.js";
 
@@ -53,48 +52,6 @@ export class WorkflowBuilder<
       name,
       kind: "operation",
       operation,
-      cardinality: options.cardinality ?? "single",
-      ...(options.dependencies === undefined ? {} : {dependencies: options.dependencies}),
-      ...(options.errorHandling === undefined ? {} : {errorHandling: options.errorHandling}),
-      ...(options.arrayExecutionErrorPolicy === undefined
-        ? {}
-        : {arrayExecutionErrorPolicy: options.arrayExecutionErrorPolicy}),
-    };
-
-    return new WorkflowBuilder(this.id, {
-      ...this.steps,
-      [name]: step,
-    } as StepMap<StepName | Name>);
-  }
-
-  /** Adds a nested workflow step to the workflow. */
-  addWorkflowStep<
-    Name extends string,
-    NestedStepName extends string,
-    NestedInput extends Record<NestedStepName, any>,
-    NestedOutput extends Record<NestedStepName, any>,
-    NestedWorkflow extends Workflow<NestedStepName, NestedInput, NestedOutput>,
-    Dependency extends StepName = never,
-  >(
-    name: Name,
-    workflow: NestedWorkflow,
-    options: StepOptions<Dependency> = {},
-  ): WorkflowBuilder<
-    StepName | Name,
-    InputData & Record<Name, NestedInput>,
-    OutputData & Record<Name, NestedOutput>
-  > {
-    const step: WorkflowStep<
-      Name,
-      NestedStepName,
-      NestedInput,
-      NestedOutput,
-      NestedWorkflow,
-      Dependency
-    > = {
-      name,
-      kind: "workflow",
-      workflow,
       cardinality: options.cardinality ?? "single",
       ...(options.dependencies === undefined ? {} : {dependencies: options.dependencies}),
       ...(options.errorHandling === undefined ? {} : {errorHandling: options.errorHandling}),
