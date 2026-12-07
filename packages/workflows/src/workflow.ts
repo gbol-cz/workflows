@@ -1,5 +1,5 @@
-import {BehaviorSubject, catchError, concatMap, defaultIfEmpty, filter, last, map, Observable, of, OperatorFunction, take, takeLast, tap} from "rxjs";
-import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState, OperationProgress} from "./public-types.js"
+import {BehaviorSubject, catchError, concatMap, defaultIfEmpty, filter, first, last, map, Observable, of, OperatorFunction, take, takeLast, takeUntil, takeWhile, tap} from "rxjs";
+import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState, OperationProgress, COMPLETED_WORKFLOW_STATES} from "./public-types.js"
 import {buildDependencyMap, isOperationStep, normalizeDependency} from "./utils.js";
 
 export class WorkflowImpl<
@@ -45,12 +45,11 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
 
     let status = this.progressFeeder.getValue().status;
     let nodeExecutionOrder = status.nodes.map(n => n.id);
-
     let observable = of(status);
 
     for (const nodeId of nodeExecutionOrder) {
       observable = observable.pipe(
-        this.buildStepExecution(nodeId)
+        this.buildStepExecution(nodeId),
       );
     }
 
@@ -61,6 +60,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
         this.notifyCompletion(result.output as OutputData);
       },
       error: err => {
+        console.error("Workflow execution error", err);
         if (err instanceof NodeError) {
           this.notifyError(err, err.node, err.message);
         } else {
@@ -74,7 +74,9 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
       }
     });
 
-    return this.progressFeeder.asObservable();
+    return this.progressFeeder.asObservable().pipe(
+      first(),
+    );
   }
 
   rollback(): Observable<ExecutionProgressMessage<OutputData>> {
@@ -103,11 +105,14 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
         console.info("Rollback finished")
       },
       error: (err: Error) => {
+        console.error("Rollback error", err);
         this.notifyRollbackError(err);
       }
     })
-
-    return this.progressFeeder.asObservable();
+    return this.progressFeeder.asObservable().pipe(
+      tap(console.log),
+      takeWhile(m => !COMPLETED_WORKFLOW_STATES.includes(m.status.state), true),
+    );
   }
 
   complete(): void {
@@ -140,10 +145,17 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
           node = node.withState("running");
           this.notifyNodeProgress(node);
           return of(status).pipe(
-            filter(status => {
-              return !!step.skipIf && step.skipIf(this.input, status.output)
-            }),
             concatMap(status => {
+              let skip: boolean;
+              try {
+                skip = !!step.skipIf && step.skipIf(this.input, status.output);
+              } catch (err) {
+                throw new WorkflowRuntimeError(err);
+              }
+              if (skip) {
+                return of(this.notifyNodeProgress(node.withState("skipped")));
+              }
+
               return step.operation.execute(node.input).pipe(
                 // notify progress
                 tap(progress => {

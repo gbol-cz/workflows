@@ -208,6 +208,12 @@ export type ExecutedWorkflowState =
   | "rollback-error";
 
 /**
+ * when the workflow is in one of this states, it is considered as completed.
+ * note: the `error` state is not considered as `complete` state because just after it the rollback is run.
+ */
+export const COMPLETED_WORKFLOW_STATES: ReadonlyArray<ExecutedWorkflowState> = ["completed", "rolled-back", "rollback-error"];
+
+/**
  * one-shot execution of the workflow. After usage it cannot be used again but could be rollbacked.
  */
 export interface ExecutedWorkflow<
