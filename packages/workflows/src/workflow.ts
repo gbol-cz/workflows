@@ -99,7 +99,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
       last(),
     ).subscribe({
       next: (status) => {
-        this.notifyRollbackCompleted(!status.nodes.find(n => n.state === "rollback-failed"));
+        this.notifyRollbackCompleted(status.nodes.some(n => n.state === "rollback-failed"));
       },
       complete: () => {
         console.info("Rollback finished")
