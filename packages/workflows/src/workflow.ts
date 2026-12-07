@@ -158,16 +158,19 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
                     throw new OperationError(progress.error, progress.message);
                   }
                 }),
-                // fix of operation does not emit
+                // take the "complete" message
+                filter(progress => progress.type === "complete"),
+                // fix of operation does not emit any `complete` message
                 defaultIfEmpty({
                   type: "complete",
                   output: undefined,
                 } as OperationProgress<unknown>),
-                // take the "complete" message
-                filter(progress => progress.type === "complete"),
                 // take the last message
                 last(),
                 map(progress => {
+                  if (progress.type !== "complete") {
+                    throw new WorkflowRuntimeError(undefined, "Invalid message received to the operation evailuation logic");
+                  }
                   node = node!.withOutput(progress.output).withProgress(1).withState("completed");
                   this.notifyNodeProgress(node);
                   return this.notifyOutputUpdate(node.definition.step as Step<StepName>, progress.output)
