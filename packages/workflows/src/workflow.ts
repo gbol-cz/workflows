@@ -1,5 +1,5 @@
-import {BehaviorSubject, catchError, concatMap, filter, last, map, Observable, of, OperatorFunction, take, takeLast, tap} from "rxjs";
-import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState} from "./public-types.js"
+import {BehaviorSubject, catchError, concatMap, defaultIfEmpty, filter, last, map, Observable, of, OperatorFunction, take, takeLast, tap} from "rxjs";
+import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState, OperationProgress} from "./public-types.js"
 import {buildDependencyMap, isOperationStep, normalizeDependency} from "./utils.js";
 
 export class WorkflowImpl<
@@ -96,8 +96,11 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     observable.pipe(
       last(),
     ).subscribe({
+      next: (status) => {
+        this.notifyRollbackCompleted(!status.nodes.find(n => n.state === "rollback-failed"));
+      },
       complete: () => {
-        this.notifyRollbackCompleted();
+        console.info("Rollback finished")
       },
       error: (err: Error) => {
         this.notifyRollbackError(err);
@@ -138,7 +141,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
           this.notifyNodeProgress(node);
           return of(status).pipe(
             filter(status => {
-              return !step.skipIf || step.skipIf(this.input, status.output)
+              return !!step.skipIf && step.skipIf(this.input, status.output)
             }),
             concatMap(status => {
               return step.operation.execute(node.input).pipe(
@@ -155,10 +158,15 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
                     throw new OperationError(progress.error, progress.message);
                   }
                 }),
+                // fix of operation does not emit
+                defaultIfEmpty({
+                  type: "complete",
+                  output: undefined,
+                } as OperationProgress<unknown>),
                 // take the "complete" message
                 filter(progress => progress.type === "complete"),
-                // At least one message MUST be emitted. This is contract.
-                take(1),
+                // take the last message
+                last(),
                 map(progress => {
                   node = node!.withOutput(progress.output).withProgress(1).withState("completed");
                   this.notifyNodeProgress(node);
@@ -212,6 +220,8 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
             return of(status);
           }
           return step.operation.rollback(this.input, status.output).pipe(
+            defaultIfEmpty(undefined),
+            last(),
             map(() => {
               return this.notifyNodeProgress(node.withState("rolled-back"))
             }),
@@ -268,12 +278,12 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
     return msg.status;
   }
 
-  private notifyRollbackCompleted(): ExecutionStatus<OutputData> {
+  private notifyRollbackCompleted(withErrors: boolean): ExecutionStatus<OutputData> {
     const msg: ExecutionProgressMessage<OutputData> = {
       type: "rollback-completed",
       status: {
         ...this.progressFeeder.getValue().status,
-        state: "rolled-back",
+        state: withErrors ? "rollback-error" : "rolled-back",
       },
     };
     this.sendNotification(msg);
@@ -285,7 +295,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
       type: "rollback-error",
       status: {
         ...this.progressFeeder.getValue().status,
-        state: "rolled-back",
+        state: "rollback-error",
       },
       error,
       message: error.message
@@ -449,12 +459,12 @@ function getLinearizedStepNames<StepName extends string>(
  * check node can be executed
  */
 function checkDependencies(nodes: StepExecutionNode[], testedNode: StepExecutionNode): boolean {
-  const dependencies = testedNode.definition.step.dependencies?.map(d => normalizeDependency(d)) ?? [];
+  const dependencies = testedNode.definition.step.dependencies?.map(d => normalizeDependency(d)).filter(d => d.required) ?? [];
   const statusLookup: {[key: string]: boolean} = {};
 
   for (const node of nodes) {
     const name = node.definition.step.name;
     statusLookup[name] = node.state === "completed" || statusLookup[name];
   }
-  return dependencies.filter(d => d.required).every(d => !!statusLookup[d.step]);
+  return dependencies.every(d => !!statusLookup[d.step]);
 }
