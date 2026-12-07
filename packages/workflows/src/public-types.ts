@@ -148,6 +148,12 @@ export type OperationStep<
 > = Step<Name, Dependency> & StepExecutionMode & {
   readonly kind: "operation";
   readonly operation: StepOperation<Input, Output>;
+  /**
+   * preprocess step before the operation is performed
+   *
+   * can initialize some deferred parts of initialization from output data of steps done before this one
+   */
+  readonly preprocess?: (input: Input, partialOutput: Record<Dependency, unknown>) => Input
 };
 
 /**
