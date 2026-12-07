@@ -26,6 +26,31 @@ test("runs a two-step workflow and returns each step's output", async () => {
   assert.deepEqual(completed.output, { first: 3, second: 8 });
 });
 
+test("preprocesses operation input using outputs from completed dependencies", async () => {
+  const workflow = WorkflowBuilder.new("workflow-with-preprocessing")
+    .addOperationStep("first", {
+      execute: (input) => of({ type: "complete", output: input + 1 }),
+    })
+    .addOperationStep(
+      "second",
+      {
+        execute: (input) => of({ type: "complete", output: input * 2 }),
+      },
+      {
+        dependencies: ["first"],
+        preprocess: (input, partialOutput) => input + partialOutput.first,
+      },
+    )
+    .build();
+
+  const execution = workflow.prepare({ first: 2, second: 4 });
+  const completed = await firstValueFrom(
+    execution.start().pipe(filter((message) => message.type === "completed")),
+  );
+
+  assert.deepEqual(completed.output, { first: 3, second: 14 });
+});
+
 test("skips the second step when its skip condition matches", async () => {
   let secondStepExecuted = false;
 

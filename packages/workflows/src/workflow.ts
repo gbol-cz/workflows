@@ -1,4 +1,4 @@
-import {BehaviorSubject, catchError, concatMap, defaultIfEmpty, filter, first, last, map, Observable, of, OperatorFunction, take, takeLast, takeUntil, takeWhile, tap} from "rxjs";
+import {BehaviorSubject, catchError, concatMap, defaultIfEmpty, defer, filter, first, last, map, Observable, of, OperatorFunction, take, takeLast, takeUntil, takeWhile, tap} from "rxjs";
 import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState, OperationProgress, COMPLETED_WORKFLOW_STATES} from "./public-types.js"
 import {buildDependencyMap, isOperationStep, normalizeDependency} from "./utils.js";
 
@@ -156,7 +156,12 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
                 return of(this.notifyNodeProgress(node.withState("skipped")));
               }
 
-              return step.operation.execute(node.input).pipe(
+              return defer(() => {
+                const operationInput = step.preprocess
+                  ? step.preprocess(node!.input, status.output)
+                  : node!.input;
+                return step.operation.execute(operationInput);
+              }).pipe(
                 // notify progress
                 tap(progress => {
                   if (progress.type === "progress") {

@@ -12,8 +12,9 @@ import {
 import {WorkflowImpl} from "./workflow.js";
 
 
-type StepOptions<Name extends string, Dependency extends string> = {
+type StepOptions<Name extends string, Dependency extends string, Input> = {
   readonly cardinality?: StepCardinality;
+  readonly preprocess?: (input: Input, partialOutput: Record<Dependency, unknown>) => Input;
   readonly skipIf?: Step<Name, Dependency>["skipIf"];
   readonly dependencies?: readonly StepDependency<Dependency>[];
   readonly errorHandling?: StepErrorHandling;
@@ -44,7 +45,7 @@ export class WorkflowBuilder<
   >(
     name: Name,
     operation: StepOperation<Input, Output>,
-    options: StepOptions<Name, Dependency> = {},
+    options: StepOptions<Name, Dependency, Input> = {},
   ): WorkflowBuilder<
     StepName | Name,
     InputData & Record<Name, Input>,
@@ -57,6 +58,7 @@ export class WorkflowBuilder<
       cardinality: options.cardinality ?? "single",
       ...(options.dependencies === undefined ? {} : {dependencies: options.dependencies}),
       ...(options.skipIf === undefined ? {} : {skipIf: options.skipIf}),
+      ...(options.preprocess === undefined ? {} : {preprocess: options.preprocess}),
       ...(options.errorHandling === undefined ? {} : {errorHandling: options.errorHandling}),
       ...(options.arrayExecutionErrorPolicy === undefined
         ? {}
