@@ -198,3 +198,114 @@ test("allows manual rollback after a workflow completes", async () => {
   assert.deepEqual(rollbackOrder, ["second", "first"]);
   assert.equal(rollbackCompleted.status.state, "rolled-back");
 });
+
+test("array error policy continue processes the remaining items", async () => {
+  const executedInputs = [];
+  const workflow = WorkflowBuilder.new("array-continue-workflow")
+    .addOperationStep(
+      "items",
+      {
+        execute: (input) => {
+          executedInputs.push(input);
+          return input === 2
+            ? of({ type: "error", error: new Error("item failed") })
+            : of({ type: "complete", output: input * 10 });
+        },
+      },
+      {
+        cardinality: "array",
+        arrayExecutionErrorPolicy: "continue",
+      },
+    )
+    .build();
+
+  const execution = workflow.prepare({ items: [1, 2, 3] });
+  const terminal = firstValueFrom(
+    execution.progress$.pipe(
+      filter((message) => message.type === "completed" || message.type === "rollback-completed"),
+    ),
+  );
+  execution.start();
+  const result = await terminal;
+  const states = execution.getCurrentStatus().nodes.map((node) => node.state);
+
+  assert.equal(result.type, "completed");
+  assert.deepEqual(executedInputs, [1, 2, 3]);
+  assert.deepEqual(result.output, { items: [10, 30] });
+  assert.deepEqual(states, ["completed", "failed", "completed"]);
+});
+
+test("array error policy stop does not process items after the first failure", async () => {
+  const executedInputs = [];
+  const workflow = WorkflowBuilder.new("array-stop-workflow")
+    .addOperationStep(
+      "items",
+      {
+        execute: (input) => {
+          executedInputs.push(input);
+          return input === 2
+            ? of({ type: "error", error: new Error("item failed") })
+            : of({ type: "complete", output: input * 10 });
+        },
+      },
+      {
+        cardinality: "array",
+        arrayExecutionErrorPolicy: "stop",
+      },
+    )
+    .build();
+
+  const execution = workflow.prepare({ items: [1, 2, 3] });
+  const terminal = firstValueFrom(
+    execution.progress$.pipe(
+      filter((message) => message.type === "completed" || message.type === "rollback-completed"),
+    ),
+  );
+  execution.start();
+  const result = await terminal;
+
+  assert.equal(result.type, "completed");
+  assert.deepEqual(executedInputs, [1, 2]);
+  assert.deepEqual(result.output, { items: [10] });
+});
+
+test("array error policy rollback stops and rolls back completed items", async () => {
+  const executedInputs = [];
+  const rollbackInputs = [];
+  const workflow = WorkflowBuilder.new("array-rollback-workflow")
+    .addOperationStep(
+      "items",
+      {
+        execute: (input) => {
+          executedInputs.push(input);
+          return input === 2
+            ? of({ type: "error", error: new Error("item failed") })
+            : of({ type: "complete", output: input * 10 });
+        },
+        rollback: (input) => {
+          rollbackInputs.push(input);
+          return of({ type: "complete", output: undefined });
+        },
+      },
+      {
+        cardinality: "array",
+        arrayExecutionErrorPolicy: "rollback",
+      },
+    )
+    .build();
+
+  const execution = workflow.prepare({ items: [1, 2, 3] });
+  const terminal = firstValueFrom(
+    execution.progress$.pipe(filter((message) => message.type === "rollback-completed")),
+  );
+  execution.start();
+  const result = await terminal;
+
+  assert.deepEqual(executedInputs, [1, 2]);
+  assert.equal(rollbackInputs.length, 1);
+  assert.equal(result.status.state, "rolled-back");
+  assert.deepEqual(
+    execution.getCurrentStatus().nodes.map((node) => node.state),
+    ["rolled-back", "failed", "pending"],
+  );
+});
