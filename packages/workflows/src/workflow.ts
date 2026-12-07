@@ -11,7 +11,7 @@ export class WorkflowImpl<
   }
 
   prepare(input: InputData): ExecutedWorkflow<StepNames, OutputData> {
-    throw new Error("NotImplemented");
+    return new ExecutedWorkflowImpl(this, input);
   }
 }
 
@@ -22,7 +22,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
 
   private progressFeeder: BehaviorSubject<ExecutionProgressMessage<OutputData>>;
 
-  private constructor(private workflow: Workflow<StepName, InputData, OutputData>, private input: InputData) {
+  constructor(private workflow: Workflow<StepName, InputData, OutputData>, private input: InputData) {
     const executionPlan = buildExecutionPlan(workflow, input);
     const initialStatus: ExecutionStatus<OutputData> = {
       state: "not-started",
