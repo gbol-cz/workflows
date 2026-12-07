@@ -1,5 +1,5 @@
 import {BehaviorSubject, catchError, concatMap, defaultIfEmpty, defer, filter, first, last, map, Observable, of, OperatorFunction, take, takeLast, takeUntil, takeWhile, tap} from "rxjs";
-import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, StepCardinality, ExecutedWorkflowState, OperationProgress, COMPLETED_WORKFLOW_STATES} from "./public-types.js"
+import {ExecutedWorkflow, StepExecutionNode, ExecutionProgressMessage, StepMap, Workflow, ExecutionStatus, Step, ExecutedWorkflowState, OperationProgress, COMPLETED_WORKFLOW_STATES} from "./public-types.js"
 import {buildDependencyMap, isOperationStep, normalizeDependency} from "./utils.js";
 
 export class WorkflowImpl<
@@ -265,14 +265,7 @@ export class ExecutedWorkflowImpl<StepName extends string, InputData extends Rec
   private notifyOutputUpdate(step: Step<StepName, string>, data: any): ExecutionStatus<OutputData> {
     const output = {...this.progressFeeder.getValue().status.output};
     if (isOperationStep(step)) {
-      if (step.cardinality === "single") {
-        output[step.name] = data;
-      } else if (step.cardinality === "array") {
-        if (output[step.name] === undefined) {
-          output[step.name] = [] as any;
-        }
-        output[step.name] = [...output[step.name] as any[], data] as any;
-      }
+      output[step.name] = data;
     }
     return this.notifyProgressStatus({output});
   }
@@ -420,29 +413,13 @@ function buildExecutionPlan<
     const step = workflow.steps[name];
 
     if (isOperationStep(step)) {
-      // the step is single operation
-      const inputs = prepareInputData(input[step.name], step.cardinality);
-      for (const singleInput of inputs) {
-        result.push(StepExecutionNode.new(workflow, step, singleInput))
-      }
+      result.push(StepExecutionNode.new(workflow, step, input[step.name]))
     } else {
       throw new Error("Unsupported workflow operation definition object")
     }
   }
 
   return result;
-}
-
-
-function prepareInputData<Input, Cardinality extends StepCardinality>(
-  inputData: Cardinality extends "single" ? Input : Input[],
-  cardinality: Cardinality,
-): Input[] {
-  if (cardinality === "single") {
-    return [inputData as Input];
-  }
-
-  return inputData as Input[];
 }
 
 /**

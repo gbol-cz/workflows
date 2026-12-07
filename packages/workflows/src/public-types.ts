@@ -64,20 +64,6 @@ export interface StepOperation<Input = unknown, Output = unknown> {
 export type StepErrorHandling = "rollback" | "continue";
 
 /**
- * Defines whether a step processes one input or an input array.
- */
-export type StepCardinality = "single" | "array";
-
-/**
- * Defines what happens when one item of a multi-data step fails.
- *
- * `continue` - mark the item as failed and continue with the remaining items.
- * `stop` - mark the item as failed, complete the step, and do not process remaining items.
- * `rollback` - stop processing new items and roll back completed items.
- */
-export type ArrayExecutionErrorPolicy = "continue" | "stop" | "rollback";
-
-/**
  * A dependency on another workflow step.
  *
  * A string dependency is required. Use the object form to allow a dependency
@@ -123,20 +109,6 @@ export interface Step<
   readonly skipIf?: (inputData: Record<Name | Dependency, unknown>, outputData: Record<Name | Dependency, unknown>) => boolean;
 }
 
-export interface SingleStep {
-  readonly cardinality: "single";
-}
-
-export interface ArrayStep {
-  readonly cardinality: "array";
-  /**
-   * Defines item-level failure handling. Defaults to `rollback`.
-   */
-  readonly arrayExecutionErrorPolicy?: ArrayExecutionErrorPolicy;
-}
-
-export type StepExecutionMode = SingleStep | ArrayStep;
-
 /**
  * A step that executes a reusable operation.
  */
@@ -145,7 +117,7 @@ export type OperationStep<
   Input,
   Output,
   Dependency extends string = never,
-> = Step<Name, Dependency> & StepExecutionMode & {
+> = Step<Name, Dependency> & {
   readonly kind: "operation";
   readonly operation: StepOperation<Input, Output>;
   /**
@@ -336,7 +308,7 @@ export type NodeState =
  * a single execution step of executed workflow.
  * It has reference to the original step definition and workflow definition (a workflow execution
  * can has nodes from multiple workflows because of nesting).
- * A single step definition can has multiple `StepExecutionNode` when `cardinality` is `array`.
+ * Each step definition has one `StepExecutionNode` per workflow execution.
  */
 export class StepExecutionNode {
   private static nextId = 1;

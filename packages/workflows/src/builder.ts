@@ -1,11 +1,9 @@
 import {
-  ArrayExecutionErrorPolicy,
   OperationStep,
   StepDependency,
   StepErrorHandling,
   StepOperation,
   StepMap,
-  StepCardinality,
   Step,
   Workflow,
 } from "./public-types.js";
@@ -13,12 +11,10 @@ import {WorkflowImpl} from "./workflow.js";
 
 
 type StepOptions<Name extends string, Dependency extends string, Input> = {
-  readonly cardinality?: StepCardinality;
   readonly preprocess?: (input: Input, partialOutput: Record<Dependency, unknown>) => Input;
   readonly skipIf?: Step<Name, Dependency>["skipIf"];
   readonly dependencies?: readonly StepDependency<Dependency>[];
   readonly errorHandling?: StepErrorHandling;
-  readonly arrayExecutionErrorPolicy?: ArrayExecutionErrorPolicy;
 };
 
 export class WorkflowBuilder<
@@ -55,14 +51,10 @@ export class WorkflowBuilder<
       name,
       kind: "operation",
       operation,
-      cardinality: options.cardinality ?? "single",
       ...(options.dependencies === undefined ? {} : {dependencies: options.dependencies}),
       ...(options.skipIf === undefined ? {} : {skipIf: options.skipIf}),
       ...(options.preprocess === undefined ? {} : {preprocess: options.preprocess}),
       ...(options.errorHandling === undefined ? {} : {errorHandling: options.errorHandling}),
-      ...(options.arrayExecutionErrorPolicy === undefined
-        ? {}
-        : {arrayExecutionErrorPolicy: options.arrayExecutionErrorPolicy}),
     };
 
     return new WorkflowBuilder(this.id, {
