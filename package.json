@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "TypeScript workflow libraries and Angular integration",
+  "license": "MIT",
   "workspaces": [
     "packages/workflows",
     "packages/workflows-ngx"
